@@ -1,0 +1,5 @@
+{"steps":[
+ {"frames":3,"shot":"../shots/30-intro.png"},
+ {"down":"Enter"},{"frames":2},{"up":"Enter"},{"frames":20,"shot":"../shots/31-start.png"},
+ {"down":"ArrowRight"},{"frames":20},{"up":"ArrowRight"},{"frames":40,"shot":"../shots/32-turn.png"}
+]}

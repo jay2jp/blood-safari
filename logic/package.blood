@@ -1,0 +1,8 @@
+Package {
+    name: "safari"
+    version: "0.1.0"
+    entry: "safari.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["safari_*"] }
+}

@@ -1,0 +1,169 @@
+namespace safari
+
+fn frame(mut st: [f64], lx: f64, ly: f64, rx: f64, lt: f64, rt: f64, a: f64) -> u32 {
+    let inp: [f64; 16] = [0.0; 16]
+    inp[IN_LX] = lx
+    inp[IN_LY] = ly
+    inp[IN_RX] = rx
+    inp[IN_LT] = lt
+    inp[IN_RT] = rt
+    inp[IN_A] = a
+    inp[IN_DT] = 1.0 / 60.0
+    inp[IN_ASPECT] = 2.0
+    advance(mut st, inp)
+}
+
+fn idle(mut st: [f64], n: u64) { for _ in 0..n { let _ = frame(mut st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) } }
+
+fn start_level(mut st: [f64], level: u32) {
+    let _ = new_game(mut st, 7u32)
+    let _ = go_to_level(mut st, level)
+    let _ = frame(mut st, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    let _ = frame(mut st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+/// Points the camera straight at animal `i`.
+fn face(mut st: [f64], i: u64) {
+    let dx = st[slot(i, F_X)] - st[PX]
+    let dz = st[slot(i, F_Z)] - st[PZ]
+    st[CAM_YAW] = std.f64.atan2(dx, dz)
+    st[CAM_PITCH] = -0.08
+    update_camera(mut st)
+    for _ in 0..6u64 {
+        let v = view_of(st, i)
+        let th = std.f64.tan(deg(st[FOV]) * 0.5) * 2.0
+        st[CAM_YAW] = st[CAM_YAW] - std.f64.atan(v.across * th)
+        let tv = std.f64.tan(deg(st[FOV]) * 0.5)
+        st[CAM_PITCH] = st[CAM_PITCH] + std.f64.atan(v.up * tv)
+        update_camera(mut st)
+    }
+}
+
+test "angle_diff wraps around" {
+    assert std.f64.abs(angle_diff(0.1, std.f64.TAU - 0.1) - 0.2) < 0.000001
+}
+
+test "dead zone ignores a resting stick" {
+    assert shape_stick(0.1) == 0.0
+    assert shape_stick(-1.0) == -1.0
+}
+
+test "A starts level 1 and the right stick orbits the camera" {
+    let st: [f64; 256] = [0.0; 256]
+    start_level(mut st, 1u32)
+    assert st[PHASE] == PH_PLAY
+    let before = st[CAM_YAW]
+    for _ in 0..30u64 { let _ = frame(mut st, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0) }
+    assert std.f64.abs(angle_diff(st[CAM_YAW], before)) > 0.5
+}
+
+test "the left stick does not walk in level 1" {
+    let st: [f64; 256] = [0.0; 256]
+    start_level(mut st, 1u32)
+    for _ in 0..60u64 { let _ = frame(mut st, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0) }
+    assert st[PX] == 0.0
+    assert st[PZ] == 0.0
+    assert st[HINT] == H_STAY
+}
+
+test "a centred photo in level 1 earns 3 stars" {
+    let st: [f64; 256] = [0.0; 256]
+    start_level(mut st, 1u32)
+    face(mut st, 0)
+    let ev = frame(mut st, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    assert (ev & EV_PHOTO) != 0u32
+    assert st[PHOTO_STARS] == 3.0
+    assert st[DONE] == 1.0
+    assert st[slot(0, F_HAPPY)] > 0.0
+}
+
+test "photographing all three clears level 1" {
+    let st: [f64; 256] = [0.0; 256]
+    start_level(mut st, 1u32)
+    let last = 0u32
+    for k in 0..3u64 {
+        face(mut st, k)
+        idle(mut st, 2)
+        last = frame(mut st, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+        idle(mut st, 30)
+    }
+    assert (last & EV_LEVEL_CLEAR) != 0u32
+    assert st[PHASE] == PH_CLEAR
+}
+
+test "walking forward moves away from the camera" {
+    let st: [f64; 256] = [0.0; 256]
+    start_level(mut st, 2u32)
+    for _ in 0..60u64 { let _ = frame(mut st, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0) }
+    assert st[PZ] > 2.5
+    assert std.f64.abs(st[PX]) < 0.01
+}
+
+test "the pond blocks walking" {
+    let st: [f64; 256] = [0.0; 256]
+    start_level(mut st, 2u32)
+    for _ in 0..600u64 { let _ = frame(mut st, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0) }
+    assert st[PZ] < POND_Z - POND_R
+}
+
+test "a far animal needs walking closer in level 2" {
+    let st: [f64; 256] = [0.0; 256]
+    start_level(mut st, 2u32)
+    face(mut st, 0)
+    let (far, why) = score(st, 0)
+    assert far == 2.0
+    assert why == R_TOO_FAR
+    st[PX] = 9.0 - 1.4
+    st[PZ] = 7.0 - 1.4
+    face(mut st, 0)
+    let (near, _) = score(st, 0)
+    assert near == 3.0
+}
+
+test "the island friends need the zoom lens" {
+    let st: [f64; 256] = [0.0; 256]
+    start_level(mut st, 3u32)
+    st[PZ] = POND_Z - POND_R - 0.5
+    face(mut st, 1)
+    let (wide, why) = score(st, 1)
+    assert wide == 2.0
+    assert why == R_TOO_SMALL
+    for _ in 0..90u64 { let _ = frame(mut st, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0) }
+    face(mut st, 1)
+    let (zoomed, _) = score(st, 1)
+    assert zoomed == 3.0
+}
+
+test "half-pulling the right trigger focuses, a full pull snaps" {
+    let st: [f64; 256] = [0.0; 256]
+    start_level(mut st, 4u32)
+    st[PX] = 7.0 - 2.0
+    st[PZ] = -7.0 + 2.0
+    for _ in 0..40u64 { let _ = frame(mut st, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0) }
+    face(mut st, 0)
+    let locked = 0u32
+    for _ in 0..60u64 { locked = locked | frame(mut st, 0.0, 0.0, 0.0, 1.0, 0.5, 0.0) }
+    assert (locked & EV_FOCUS_LOCK) != 0u32
+    face(mut st, 0)
+    let ev = frame(mut st, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0)
+    assert (ev & EV_PHOTO) != 0u32
+    assert st[PHOTO_STARS] == 3.0
+}
+
+test "on/off triggers switch to automatic focus after three blurry pulls" {
+    let st: [f64; 256] = [0.0; 256]
+    start_level(mut st, 4u32)
+    for _ in 0..3u64 {
+        let _ = frame(mut st, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+        idle(mut st, 30)
+    }
+    assert st[DIGITAL_MODE] == 1.0
+}
+
+test "a missed meerkat gives the next one more time" {
+    let st: [f64; 256] = [0.0; 256]
+    start_level(mut st, 5u32)
+    let before = st[POP_WINDOW]
+    idle(mut st, 600)
+    assert st[POP_WINDOW] > before
+}

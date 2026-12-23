@@ -1,0 +1,11 @@
+{"steps":[
+ {"frames":3},{"down":"Enter"},{"frames":2},{"up":"Enter"},{"frames":10},
+ {"down":"ArrowRight"},{"frames":12},{"up":"ArrowRight"},{"frames":50,"shot":"../shots/40-l1-aim.png"},
+ {"down":"Enter"},{"frames":2},{"up":"Enter"},{"frames":30,"shot":"../shots/41-l1-photo.png"},
+ {"down":"Digit2"},{"frames":2},{"up":"Digit2"},{"frames":2},{"down":"Enter"},{"frames":2},{"up":"Enter"},
+ {"down":"ArrowLeft"},{"frames":28},{"up":"ArrowLeft"},{"down":"KeyW"},{"frames":70,"shot":"../shots/42-l2-walk.png"},{"frames":40},{"up":"KeyW"},{"frames":30,"shot":"../shots/43-l2-near.png"},
+ {"down":"Digit3"},{"frames":2},{"up":"Digit3"},{"frames":2},{"down":"Enter"},{"frames":2},{"up":"Enter"},
+ {"down":"KeyW"},{"frames":150},{"up":"KeyW"},{"frames":10,"shot":"../shots/44-l3-shore.png"},{"down":"KeyQ"},{"frames":45,"shot":"../shots/45-l3-zoom.png"},{"up":"KeyQ"},
+ {"down":"Digit5"},{"frames":2},{"up":"Digit5"},{"frames":2},{"down":"Enter"},{"frames":2},{"up":"Enter"},
+ {"down":"ArrowLeft"},{"frames":14},{"up":"ArrowLeft"},{"down":"KeyW"},{"frames":90},{"up":"KeyW"},{"frames":120,"shot":"../shots/46-l5-meerkats.png"}
+]}

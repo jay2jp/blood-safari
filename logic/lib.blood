@@ -1,0 +1,759 @@
+namespace safari
+
+// Game rules for Snapshot Safari (3D). The JS host owns two f64 buffers in Wasm memory:
+// the state (STATE_LEN slots) and this frame's input (INPUT_LEN slots). Each frame it
+// writes the controller into the input, calls `safari_step`, then draws the world from
+// the state: the player, the camera eye and look point, the animals and the obstacles.
+// Distances are metres, angles radians. The ground is y = 0; forward for a yaw `a` is
+// (sin a, cos a) in (x, z). Slot numbers are mirrored in web/game.js (LAYOUT).
+
+pub const STATE_LEN: u64 = 256
+pub const INPUT_LEN: u64 = 16
+pub const LAYOUT_VERSION: u32 = 4
+
+// State slots.
+pub const CAM_YAW: u64 = 0
+pub const CAM_PITCH: u64 = 1
+pub const YAW_VEL: u64 = 2
+pub const PITCH_VEL: u64 = 3
+pub const ZOOM: u64 = 4
+pub const FOCUS: u64 = 5
+pub const RT_PREV: u64 = 6
+pub const COOLDOWN: u64 = 7
+pub const LEVEL: u64 = 8
+pub const PHASE: u64 = 9
+pub const TIME: u64 = 10
+pub const PHOTO_COUNT: u64 = 11
+pub const PHOTO_ANIMAL: u64 = 12
+pub const PHOTO_STARS: u64 = 13
+pub const PHOTO_REASON: u64 = 14
+pub const HINT: u64 = 15
+pub const HINT_TIMER: u64 = 16
+pub const NEEDED: u64 = 17
+pub const DONE: u64 = 18
+pub const A_PREV: u64 = 19
+pub const SEED: u64 = 20
+pub const ANALOG_SEEN: u64 = 21
+pub const DIGITAL_MODE: u64 = 22
+pub const POP_WINDOW: u64 = 23
+pub const FULL_PULLS: u64 = 24
+pub const FOV: u64 = 25
+pub const TOTAL_STARS: u64 = 26
+pub const TARGET: u64 = 27
+pub const TARGET_CENTER: u64 = 28
+pub const IDLE: u64 = 29
+pub const ASPECT: u64 = 30
+pub const FOCUS_LOCKED: u64 = 31
+pub const PX: u64 = 32
+pub const PZ: u64 = 33
+pub const PHEAD: u64 = 34
+pub const PMOVE: u64 = 35
+pub const EYE_X: u64 = 36
+pub const EYE_Y: u64 = 37
+pub const EYE_Z: u64 = 38
+pub const LOOK_X: u64 = 39
+pub const LOOK_Y: u64 = 40
+pub const LOOK_Z: u64 = 41
+pub const WALKED: u64 = 42
+pub const STAY_NAGS: u64 = 43
+
+// Animals: MAX_ANIMALS records of ANIMAL_FIELDS slots from ANIMAL_BASE.
+pub const ANIMAL_BASE: u64 = 48
+pub const ANIMAL_FIELDS: u64 = 12
+pub const MAX_ANIMALS: u64 = 8
+pub const F_KIND: u64 = 0
+pub const F_X: u64 = 1
+pub const F_Z: u64 = 2
+pub const F_SIZE: u64 = 3
+pub const F_ACTIVE: u64 = 4
+pub const F_VISIBLE: u64 = 5
+pub const F_HAPPY: u64 = 6
+pub const F_DONE: u64 = 7
+pub const F_STARS: u64 = 8
+pub const F_TIMER: u64 = 9
+pub const F_WIGGLE: u64 = 10
+pub const F_UP: u64 = 11
+
+// Obstacles (trees, rocks, the pond): OB_MAX records of 4 slots (kind, x, z, radius).
+pub const OB_COUNT: u64 = 159
+pub const OB_BASE: u64 = 160
+pub const OB_FIELDS: u64 = 4
+pub const OB_MAX: u64 = 24
+pub const OB_TREE: f64 = 1.0
+pub const OB_ROCK: f64 = 2.0
+pub const OB_POND: f64 = 3.0
+pub const WORLD_RADIUS: f64 = 30.0
+pub const POND_X: f64 = 0.0
+pub const POND_Z: f64 = 17.0
+pub const POND_R: f64 = 6.0
+
+// Input slots.
+pub const IN_LX: u64 = 0
+pub const IN_LY: u64 = 1
+pub const IN_RX: u64 = 2
+pub const IN_RY: u64 = 3
+pub const IN_LT: u64 = 4
+pub const IN_RT: u64 = 5
+pub const IN_A: u64 = 6
+pub const IN_B: u64 = 7
+pub const IN_DT: u64 = 10
+pub const IN_ASPECT: u64 = 13
+
+// Animal kinds (drawn by the host).
+pub const CAPYBARA: f64 = 1.0
+pub const OTTER: f64 = 2.0
+pub const PENGUIN: f64 = 3.0
+pub const BUNNY: f64 = 4.0
+pub const MEERKAT: f64 = 5.0
+pub const ELEPHANT: f64 = 6.0
+pub const PANDA: f64 = 7.0
+
+// Phases.
+pub const PH_INTRO: f64 = 0.0
+pub const PH_PLAY: f64 = 1.0
+pub const PH_CLEAR: f64 = 2.0
+pub const PH_FINISHED: f64 = 3.0
+pub const LAST_LEVEL: u64 = 5
+
+// Levels.
+pub const LV_LOOK: u64 = 1
+pub const LV_WALK: u64 = 2
+pub const LV_ZOOM: u64 = 3
+pub const LV_FOCUS: u64 = 4
+pub const LV_QUICK: u64 = 5
+
+// Photo reasons and coach hints.
+pub const R_GREAT: f64 = 0.0
+pub const R_EMPTY: f64 = 1.0
+pub const R_OFF_CENTER: f64 = 2.0
+pub const R_TOO_SMALL: f64 = 3.0
+pub const R_BLURRY: f64 = 4.0
+pub const R_TOO_FAR: f64 = 5.0
+
+pub const H_NONE: f64 = 0.0
+pub const H_LOOK: f64 = 1.0
+pub const H_ZOOM: f64 = 2.0
+pub const H_HALF_PULL: f64 = 3.0
+pub const H_USE_RT: f64 = 4.0
+pub const H_DIGITAL: f64 = 5.0
+pub const H_POPPED: f64 = 6.0
+pub const H_FOCUSED: f64 = 7.0
+pub const H_WALK: f64 = 8.0
+pub const H_STAY: f64 = 9.0
+
+// Event bits returned by step.
+pub const EV_PHOTO: u32 = 1
+pub const EV_FOCUS_LOCK: u32 = 2
+pub const EV_LEVEL_CLEAR: u32 = 4
+pub const EV_POP: u32 = 8
+pub const EV_NEXT: u32 = 16
+pub const EV_BUMP: u32 = 32
+
+// Tuning.
+pub const DEADZONE: f64 = 0.15
+pub const TURN_SPEED: f64 = 2.1
+pub const WALK_SPEED: f64 = 3.2
+pub const AIM_WALK_SPEED: f64 = 1.3
+pub const FOV_WIDE: f64 = 60.0
+pub const FOV_TELE: f64 = 14.0
+pub const PITCH_MIN: f64 = -0.55
+pub const PITCH_MAX: f64 = 0.7
+pub const PLAYER_R: f64 = 0.35
+pub const SHUTTER_AT: f64 = 0.9
+pub const HALF_LO: f64 = 0.12
+pub const HALF_HI: f64 = 0.86
+pub const NEAR_DIST: f64 = 2.2
+pub const ZOOM_FRAC: f64 = 0.25
+
+fn slot(a: u64, f: u64) -> u64 { ANIMAL_BASE + a * ANIMAL_FIELDS + f }
+
+fn ob(o: u64, f: u64) -> u64 { OB_BASE + o * OB_FIELDS + f }
+
+/// Signed shortest angle from `b` to `a`, in -PI..PI.
+pub fn angle_diff(a: f64, b: f64) -> f64 {
+    std.f64.rem_euclid(a - b + std.f64.PI, std.f64.TAU) - std.f64.PI
+}
+
+/// Stick value after the dead zone, rescaled to 0..1 and squared for fine control near rest.
+pub fn shape_stick(v: f64) -> f64 {
+    let m = std.f64.abs(v)
+    if m < DEADZONE { return 0.0 }
+    let t = std.f64.min((m - DEADZONE) / (1.0 - DEADZONE), 1.0)
+    std.f64.copysign(t * t, v)
+}
+
+fn rand01(mut st: [f64]) -> f64 {
+    let s = st[SEED].to_u64() % 2147483648
+    let n = (s * 1103515245 + 12345) % 2147483648
+    st[SEED] = n.to_f64()
+    n.to_f64() / 2147483648.0
+}
+
+fn say(mut st: [f64], hint: f64, secs: f64) {
+    st[HINT] = hint
+    st[HINT_TIMER] = secs
+}
+
+fn deg(d: f64) -> f64 { d * std.f64.PI / 180.0 }
+
+fn put_animal(mut st: [f64], i: u64, kind: f64, x: f64, z: f64, size: f64) {
+    st[slot(i, F_KIND)] = kind
+    st[slot(i, F_X)] = x
+    st[slot(i, F_Z)] = z
+    st[slot(i, F_SIZE)] = size
+    st[slot(i, F_ACTIVE)] = 1.0
+    st[slot(i, F_VISIBLE)] = 1.0
+    st[slot(i, F_HAPPY)] = 0.0
+    st[slot(i, F_DONE)] = 0.0
+    st[slot(i, F_STARS)] = 0.0
+    st[slot(i, F_TIMER)] = 0.0
+    st[slot(i, F_WIGGLE)] = i.to_f64() * 1.7
+    st[slot(i, F_UP)] = 1.0
+}
+
+fn put_obstacle(mut st: [f64], kind: f64, x: f64, z: f64, r: f64) {
+    let n = st[OB_COUNT].to_u64()
+    if n >= OB_MAX { return }
+    st[ob(n, 0)] = kind
+    st[ob(n, 1)] = x
+    st[ob(n, 2)] = z
+    st[ob(n, 3)] = r
+    st[OB_COUNT] = (n + 1).to_f64()
+}
+
+/// The fixed savanna: a pond with a little island, acacia trees and rocks.
+fn setup_world(mut st: [f64]) {
+    st[OB_COUNT] = 0.0
+    put_obstacle(mut st, OB_POND, POND_X, POND_Z, POND_R)
+    let trees: [f64; 39] = [
+        -9.0, 4.0, 0.6, 12.0, -2.0, 0.6, -4.0, -9.0, 0.6, 15.0, 12.0, 0.6, -16.0, -10.0, 0.6,
+        -18.0, 13.0, 0.6, 7.0, -17.0, 0.6, 20.0, -9.0, 0.6, -22.0, 1.0, 0.6, 3.0, 24.0, 0.6,
+        -11.0, 22.0, 0.6, 23.0, 3.0, 0.6, -2.0, -21.0, 0.6,
+    ]
+    for t in 0..13u64 {
+        put_obstacle(mut st, OB_TREE, trees[t * 3], trees[t * 3 + 1], trees[t * 3 + 2])
+    }
+    put_obstacle(mut st, OB_ROCK, 5.0, -4.0, 0.7)
+    put_obstacle(mut st, OB_ROCK, -7.0, -3.0, 0.5)
+    put_obstacle(mut st, OB_ROCK, 10.5, 4.0, 0.6)
+    put_obstacle(mut st, OB_ROCK, -13.0, 9.0, 0.8)
+}
+
+/// Places the animals for `level` and resets the player and camera. The intro card shows first.
+pub fn setup_level(mut st: [f64], level: u64) {
+    for i in 0..MAX_ANIMALS {
+        for f in 0..ANIMAL_FIELDS { st[slot(i, f)] = 0.0 }
+    }
+    st[LEVEL] = level.to_f64()
+    st[PHASE] = PH_INTRO
+    st[PX] = 0.0
+    st[PZ] = 0.0
+    st[PHEAD] = 0.0
+    st[PMOVE] = 0.0
+    st[CAM_YAW] = 0.0
+    st[CAM_PITCH] = -0.08
+    st[YAW_VEL] = 0.0
+    st[PITCH_VEL] = 0.0
+    st[ZOOM] = 0.0
+    st[FOCUS] = 0.0
+    st[FOCUS_LOCKED] = 0.0
+    st[COOLDOWN] = 0.0
+    st[IDLE] = 0.0
+    st[DONE] = 0.0
+    st[WALKED] = 0.0
+    st[STAY_NAGS] = 0.0
+    st[TARGET] = -1.0
+    st[HINT] = H_NONE
+    st[HINT_TIMER] = 0.0
+    st[NEEDED] = 3.0
+    if level == LV_LOOK {
+        // Stand still and look around: three friends close by, one of them behind you.
+        put_animal(mut st, 0, CAPYBARA, 1.8, 4.2, 1.0)
+        put_animal(mut st, 1, PENGUIN, -4.2, 0.5, 1.0)
+        put_animal(mut st, 2, OTTER, 1.0, -4.3, 1.0)
+    } else if level == LV_WALK {
+        // Go for a walk: the friends are far apart, so walk up close to each one.
+        put_animal(mut st, 0, BUNNY, 9.0, 7.0, 0.6)
+        put_animal(mut st, 1, ELEPHANT, -13.0, 5.0, 1.4)
+        put_animal(mut st, 2, PANDA, -6.0, -13.0, 1.0)
+    } else if level == LV_ZOOM {
+        // The zoom lens: three friends on the island in the pond, where you can't walk.
+        put_animal(mut st, 0, OTTER, POND_X - 1.1, POND_Z - 0.2, 0.8)
+        put_animal(mut st, 1, PENGUIN, POND_X + 1.0, POND_Z + 0.6, 0.85)
+        put_animal(mut st, 2, CAPYBARA, POND_X + 0.1, POND_Z - 1.2, 0.8)
+    } else if level == LV_FOCUS {
+        // Focus and shutter: half-pull the right trigger, then pull all the way.
+        put_animal(mut st, 0, PANDA, 7.0, -7.0, 1.0)
+        put_animal(mut st, 1, BUNNY, -9.0, -4.0, 0.6)
+        put_animal(mut st, 2, ELEPHANT, 3.0, -12.0, 1.4)
+    } else {
+        // Quick shots: a meerkat colony where each one pops up for a short time.
+        put_animal(mut st, 0, MEERKAT, 6.0, 7.0, 0.6)
+        put_animal(mut st, 1, MEERKAT, 8.5, 9.5, 0.6)
+        put_animal(mut st, 2, MEERKAT, 10.0, 6.0, 0.6)
+        for i in 0..3u64 {
+            st[slot(i, F_UP)] = 0.0
+            st[slot(i, F_VISIBLE)] = 0.0
+            st[slot(i, F_TIMER)] = 2.0 + i.to_f64() * 1.6
+        }
+    }
+    update_camera(mut st)
+}
+
+/// Starts a new game at level 1.
+@export("safari_init")
+pub fn init(mut st: [f64], seed: u32) -> u32 { new_game(mut st, seed) }
+
+pub fn new_game(mut st: [f64], seed: u32) -> u32 {
+    if st.len() < STATE_LEN { return 0u32 }
+    for i in 0..st.len() { st[i] = 0.0 }
+    st[SEED] = (seed.to_u64() % 2147483647 + 1).to_f64()
+    st[POP_WINDOW] = 4.0
+    st[ASPECT] = 2.0
+    st[FOV] = FOV_WIDE
+    st[PHOTO_ANIMAL] = -1.0
+    setup_world(mut st)
+    setup_level(mut st, 1)
+    LAYOUT_VERSION
+}
+
+/// Jumps straight to a level's intro card (level select).
+@export("safari_goto")
+pub fn goto(mut st: [f64], level: u32) -> u32 { go_to_level(mut st, level) }
+
+pub fn go_to_level(mut st: [f64], level: u32) -> u32 {
+    if st.len() < STATE_LEN { return 0u32 }
+    let l = std.num.clamp(level.to_u64(), 1, LAST_LEVEL)
+    setup_level(mut st, l)
+    l.to_u32()
+}
+
+@export("safari_layout")
+pub fn layout() -> u32 { LAYOUT_VERSION }
+
+/// Over-the-shoulder camera: behind the player and a little to the right, pulling in
+/// closer while aiming (left trigger held).
+fn update_camera(mut st: [f64]) {
+    let yaw = st[CAM_YAW]
+    let pitch = st[CAM_PITCH]
+    let aim = if st[LEVEL].to_u64() >= LV_ZOOM { st[ZOOM] } else { 0.0 }
+    let cp = std.f64.cos(pitch)
+    let fx = std.f64.sin(yaw) * cp
+    let fy = std.f64.sin(pitch)
+    let fz = std.f64.cos(yaw) * cp
+    let rx = -std.f64.cos(yaw)
+    let rz = std.f64.sin(yaw)
+    let dist = 3.6 - 2.2 * aim
+    let side = 1.1 - 0.55 * aim
+    let px = st[PX] + rx * side
+    let pz = st[PZ] + rz * side
+    let py = 1.55 - 0.1 * aim
+    st[EYE_X] = px - fx * dist
+    st[EYE_Y] = std.f64.max(py - fy * dist, 0.35)
+    st[EYE_Z] = pz - fz * dist
+    st[LOOK_X] = st[EYE_X] + fx * 10.0
+    st[LOOK_Y] = st[EYE_Y] + fy * 10.0
+    st[LOOK_Z] = st[EYE_Z] + fz * 10.0
+}
+
+/// An animal's position seen through the lens: (across, up, ahead) as fractions of the
+/// half-frame (0 is the centre, 1 the edge), how far away it is, and its height as a
+/// fraction of the frame's height.
+pub struct View { across: f64, up: f64, ahead: f64, frac: f64 }
+
+fn view_of(st: [f64], i: u64) -> View {
+    let size = st[slot(i, F_SIZE)]
+    let vx = st[slot(i, F_X)] - st[EYE_X]
+    let vy = size * 0.55 - st[EYE_Y]
+    let vz = st[slot(i, F_Z)] - st[EYE_Z]
+    let yaw = st[CAM_YAW]
+    let pitch = st[CAM_PITCH]
+    let cp = std.f64.cos(pitch)
+    let sp = std.f64.sin(pitch)
+    let fwd = vx * std.f64.sin(yaw) * cp + vy * sp + vz * std.f64.cos(yaw) * cp
+    let right = -vx * std.f64.cos(yaw) + vz * std.f64.sin(yaw)
+    let upv = -vx * std.f64.sin(yaw) * sp + vy * cp - vz * std.f64.cos(yaw) * sp
+    if fwd < 0.2 { return View { across: 9.0, up: 9.0, ahead: fwd, frac: 0.0 } }
+    let tv = std.f64.tan(deg(st[FOV]) * 0.5)
+    let th = tv * std.f64.max(st[ASPECT], 0.5)
+    View {
+        across: (right / fwd) / th,
+        up: (upv / fwd) / tv,
+        ahead: fwd,
+        frac: (size / fwd) / (2.0 * tv),
+    }
+}
+
+/// How far animal `i` sits from the frame's centre: 0 is dead centre, 1 is the frame's edge.
+fn off_center(st: [f64], i: u64) -> f64 {
+    let v = view_of(st, i)
+    std.f64.max(std.f64.abs(v.across), std.f64.abs(v.up))
+}
+
+/// Nearest visible, active animal to the frame's centre, or -1.
+fn nearest(st: [f64]) -> f64 {
+    loop (i: u64 = 0, best: f64 = -1.0, best_c: f64 = 1.0) {
+        if i >= MAX_ANIMALS { break best }
+        let ok = st[slot(i, F_ACTIVE)] > 0.5 && st[slot(i, F_VISIBLE)] > 0.5
+        if ok {
+            let c = off_center(st, i)
+            if c < best_c { continue(i + 1, i.to_f64(), c) }
+        }
+        continue(i + 1, best, best_c)
+    }
+}
+
+/// How far the player stands from animal `i`.
+fn player_dist(st: [f64], i: u64) -> f64 {
+    let dx = st[slot(i, F_X)] - st[PX]
+    let dz = st[slot(i, F_Z)] - st[PZ]
+    std.f64.sqrt(dx * dx + dz * dz)
+}
+
+/// Stars (0 to 3) for a photo of animal `i` right now, and why it isn't 3.
+pub fn score(st: [f64], i: u64) -> (f64, f64) {
+    let v = view_of(st, i)
+    let c = std.f64.max(std.f64.abs(v.across), std.f64.abs(v.up))
+    if c >= 0.95 { return (0.0, R_EMPTY) }
+    if c >= 0.6 { return (0.0, R_OFF_CENTER) }
+    let level = st[LEVEL].to_u64()
+    if level == LV_LOOK {
+        if c < 0.2 { return (3.0, R_GREAT) }
+        if c < 0.38 { return (2.0, R_OFF_CENTER) }
+        return (1.0, R_OFF_CENTER)
+    }
+    let centered = c < 0.4
+    if level == LV_WALK {
+        let near = player_dist(st, i) <= NEAR_DIST + st[slot(i, F_SIZE)]
+        if centered && near { return (3.0, R_GREAT) }
+        if near { return (2.0, R_OFF_CENTER) }
+        if centered { return (2.0, R_TOO_FAR) }
+        return (1.0, R_TOO_FAR)
+    }
+    let big = v.frac >= ZOOM_FRAC
+    if level == LV_ZOOM {
+        if centered && big { return (3.0, R_GREAT) }
+        if big { return (2.0, R_OFF_CENTER) }
+        if centered { return (2.0, R_TOO_SMALL) }
+        return (1.0, R_TOO_SMALL)
+    }
+    let sharp = st[FOCUS] >= 0.95
+    let framed: f64 = if centered && big { 1.0 } else { 0.0 }
+    let crisp: f64 = if sharp { 1.0 } else { 0.0 }
+    let s: f64 = 1.0 + framed + crisp
+    let why: f64 = if !sharp { R_BLURRY } else if !big { R_TOO_SMALL } else if !centered { R_OFF_CENTER } else { R_GREAT }
+    (s, why)
+}
+
+fn take_photo(mut st: [f64]) -> u32 {
+    st[COOLDOWN] = 0.35
+    st[PHOTO_COUNT] = st[PHOTO_COUNT] + 1.0
+    let t = nearest(st)
+    if t < 0.0 {
+        st[PHOTO_ANIMAL] = -1.0
+        st[PHOTO_STARS] = 0.0
+        st[PHOTO_REASON] = R_EMPTY
+        st[FOCUS] = 0.0
+        return EV_PHOTO
+    }
+    let i = t.to_u64()
+    let (stars, why) = score(st, i)
+    st[PHOTO_ANIMAL] = if stars > 0.0 { t } else { -1.0 }
+    st[PHOTO_STARS] = stars
+    st[PHOTO_REASON] = why
+    st[FOCUS] = 0.0
+    st[FOCUS_LOCKED] = 0.0
+    if stars >= 1.0 { st[slot(i, F_HAPPY)] = 2.6 }
+    if stars > st[slot(i, F_STARS)] {
+        st[TOTAL_STARS] = st[TOTAL_STARS] + stars - st[slot(i, F_STARS)]
+        st[slot(i, F_STARS)] = stars
+    }
+    if stars >= 2.0 && st[slot(i, F_DONE)] < 0.5 {
+        st[slot(i, F_DONE)] = 1.0
+        st[DONE] = st[DONE] + 1.0
+        if st[slot(i, F_KIND)] == MEERKAT {
+            // A good quick shot: make the next window a little shorter, never below 2.2 s.
+            st[POP_WINDOW] = std.f64.max(st[POP_WINDOW] - 0.4, 2.2)
+        }
+        if st[DONE] >= st[NEEDED] {
+            st[PHASE] = PH_CLEAR
+            return EV_PHOTO | EV_LEVEL_CLEAR
+        }
+    }
+    EV_PHOTO
+}
+
+fn turn_camera(mut st: [f64], inp: [f64], dt: f64) {
+    let sx = shape_stick(inp[IN_RX])
+    let sy = shape_stick(inp[IN_RY])
+    // Turning slows as you zoom, so a zoomed picture is as easy to aim as a wide one.
+    let speed = TURN_SPEED * (0.3 + 0.7 * st[FOV] / FOV_WIDE)
+    let k = std.f64.min(dt * 12.0, 1.0)
+    st[YAW_VEL] = st[YAW_VEL] + (-sx * speed - st[YAW_VEL]) * k
+    st[PITCH_VEL] = st[PITCH_VEL] + (-sy * speed * 0.6 - st[PITCH_VEL]) * k
+    st[CAM_YAW] = std.f64.rem_euclid(st[CAM_YAW] + st[YAW_VEL] * dt, std.f64.TAU)
+    st[CAM_PITCH] = std.f64.clamp(st[CAM_PITCH] + st[PITCH_VEL] * dt, PITCH_MIN, PITCH_MAX)
+    if std.f64.abs(sx) + std.f64.abs(sy) > 0.0 { st[IDLE] = 0.0 } else { st[IDLE] = st[IDLE] + dt }
+    // Gentle aim help: with the stick at rest and an animal still waiting for its photo
+    // near the middle, the camera drifts toward it.
+    if std.f64.abs(sx) < 0.05 && std.f64.abs(sy) < 0.05 {
+        let t = nearest(st)
+        if t >= 0.0 {
+            let i = t.to_u64()
+            if st[slot(i, F_DONE)] < 0.5 && off_center(st, i) < 0.4 {
+                let v = view_of(st, i)
+                let th = std.f64.tan(deg(st[FOV]) * 0.5) * std.f64.max(st[ASPECT], 0.5)
+                let tv = std.f64.tan(deg(st[FOV]) * 0.5)
+                let pull = std.f64.min(dt * 2.0, 1.0)
+                st[CAM_YAW] = st[CAM_YAW] - std.f64.atan(v.across * th) * pull
+                st[CAM_PITCH] = std.f64.clamp(st[CAM_PITCH] + std.f64.atan(v.up * tv) * pull, PITCH_MIN, PITCH_MAX)
+            }
+        }
+    }
+}
+
+/// Pushes a point out of every obstacle and animal it overlaps, and keeps it inside the world.
+fn resolve(st: [f64], x: f64, z: f64) -> (f64, f64, bool) {
+    let n = st[OB_COUNT].to_u64()
+    let (ox, oz, hit) = loop (o: u64 = 0, cx: f64 = x, cz: f64 = z, h: bool = false) {
+        if o >= n { break (cx, cz, h) }
+        let r = st[ob(o, 3)] + PLAYER_R
+        let dx = cx - st[ob(o, 1)]
+        let dz = cz - st[ob(o, 2)]
+        let d = std.f64.sqrt(dx * dx + dz * dz)
+        if d < r && d > 0.0001 {
+            continue(o + 1, st[ob(o, 1)] + dx / d * r, st[ob(o, 2)] + dz / d * r, true)
+        }
+        continue(o + 1, cx, cz, h)
+    }
+    let (ax, az, hit2) = loop (i: u64 = 0, cx: f64 = ox, cz: f64 = oz, h: bool = hit) {
+        if i >= MAX_ANIMALS { break (cx, cz, h) }
+        if st[slot(i, F_ACTIVE)] < 0.5 || st[slot(i, F_KIND)] == MEERKAT { continue(i + 1, cx, cz, h) }
+        let r = st[slot(i, F_SIZE)] * 0.45 + PLAYER_R
+        let dx = cx - st[slot(i, F_X)]
+        let dz = cz - st[slot(i, F_Z)]
+        let d = std.f64.sqrt(dx * dx + dz * dz)
+        if d < r && d > 0.0001 {
+            continue(i + 1, st[slot(i, F_X)] + dx / d * r, st[slot(i, F_Z)] + dz / d * r, true)
+        }
+        continue(i + 1, cx, cz, h)
+    }
+    let d = std.f64.sqrt(ax * ax + az * az)
+    if d > WORLD_RADIUS { return (ax / d * WORLD_RADIUS, az / d * WORLD_RADIUS, true) }
+    (ax, az, hit2)
+}
+
+/// Left stick walks, relative to where the camera looks. While aiming she steps slowly
+/// sideways and keeps facing the lens direction.
+fn walk(mut st: [f64], inp: [f64], dt: f64) -> u32 {
+    let lx = shape_stick(inp[IN_LX])
+    let ly = shape_stick(inp[IN_LY])
+    let level = st[LEVEL].to_u64()
+    let mag = std.f64.min(std.f64.sqrt(lx * lx + ly * ly), 1.0)
+    if level == LV_LOOK {
+        // This level is only looking, so the player turns to face the camera's direction.
+        if mag > 0.3 && st[HINT_TIMER] <= 0.0 && st[STAY_NAGS] < 3.0 {
+            st[STAY_NAGS] = st[STAY_NAGS] + 1.0
+            say(mut st, H_STAY, 3.0)
+        }
+        st[PHEAD] = st[PHEAD] + angle_diff(st[CAM_YAW], st[PHEAD]) * std.f64.min(dt * 6.0, 1.0)
+        st[PMOVE] = 0.0
+        return 0u32
+    }
+    let yaw = st[CAM_YAW]
+    let fx = std.f64.sin(yaw)
+    let fz = std.f64.cos(yaw)
+    // Stick right walks to the screen's right; stick up walks away from the camera.
+    let dx = -fx * ly - std.f64.cos(yaw) * lx
+    let dz = -fz * ly + std.f64.sin(yaw) * lx
+    let aiming = st[ZOOM] > 0.4 && level >= LV_ZOOM
+    let speed = if aiming { AIM_WALK_SPEED } else { WALK_SPEED }
+    let ev = 0u32
+    if mag > 0.0 {
+        let len = std.f64.sqrt(dx * dx + dz * dz)
+        let nx = st[PX] + dx / len * mag * speed * dt
+        let nz = st[PZ] + dz / len * mag * speed * dt
+        let (rx, rz, hit) = resolve(st, nx, nz)
+        let moved = std.f64.sqrt((rx - st[PX]) * (rx - st[PX]) + (rz - st[PZ]) * (rz - st[PZ]))
+        st[WALKED] = st[WALKED] + moved
+        st[PX] = rx
+        st[PZ] = rz
+        if hit && moved < mag * speed * dt * 0.3 { ev = EV_BUMP }
+        if !aiming {
+            let want = std.f64.atan2(dx, dz)
+            st[PHEAD] = st[PHEAD] + angle_diff(want, st[PHEAD]) * std.f64.min(dt * 10.0, 1.0)
+        }
+        st[IDLE] = 0.0
+    }
+    if aiming || mag == 0.0 {
+        let k = if aiming { 12.0 } else { 0.0 }
+        st[PHEAD] = st[PHEAD] + angle_diff(yaw, st[PHEAD]) * std.f64.min(dt * k, 1.0)
+    }
+    st[PMOVE] = mag * (if aiming { 0.45 } else { 1.0 })
+    ev
+}
+
+fn update_zoom(mut st: [f64], inp: [f64], dt: f64) {
+    let level = st[LEVEL].to_u64()
+    let want = if level >= LV_ZOOM { std.f64.clamp(inp[IN_LT], 0.0, 1.0) } else { 0.0 }
+    let k = std.f64.min(dt * 8.0, 1.0)
+    st[ZOOM] = st[ZOOM] + (want - st[ZOOM]) * k
+    st[FOV] = FOV_WIDE - (FOV_WIDE - FOV_TELE) * st[ZOOM]
+}
+
+/// Focus builds while the right trigger is held in the half-pull band with an animal near the middle.
+fn update_focus(mut st: [f64], rt: f64, dt: f64) -> u32 {
+    if rt > 0.06 && rt < 0.94 { st[ANALOG_SEEN] = 1.0 }
+    let t = nearest(st)
+    let aimed = t >= 0.0 && off_center(st, t.to_u64()) < 0.5
+    let building = if st[DIGITAL_MODE] > 0.5 { aimed } else { aimed && rt >= HALF_LO && rt <= HALF_HI }
+    let before = st[FOCUS]
+    if building {
+        st[FOCUS] = std.f64.min(st[FOCUS] + dt * 1.5, 1.0)
+    } else if !(aimed && rt > HALF_HI) {
+        // Pulling past half keeps the focus you already have; anything else lets it drift.
+        st[FOCUS] = std.f64.max(st[FOCUS] - dt * 1.2, 0.0)
+        if st[FOCUS] < 0.9 { st[FOCUS_LOCKED] = 0.0 }
+    }
+    if before < 0.95 && st[FOCUS] >= 0.95 && st[FOCUS_LOCKED] < 0.5 {
+        st[FOCUS_LOCKED] = 1.0
+        say(mut st, H_FOCUSED, 1.6)
+        return EV_FOCUS_LOCK
+    }
+    0u32
+}
+
+fn update_animals(mut st: [f64], dt: f64) -> u32 {
+    let ev = 0u32
+    for i in 0..MAX_ANIMALS {
+        if st[slot(i, F_ACTIVE)] < 0.5 { continue }
+        st[slot(i, F_HAPPY)] = std.f64.max(st[slot(i, F_HAPPY)] - dt, 0.0)
+        st[slot(i, F_WIGGLE)] = st[slot(i, F_WIGGLE)] + dt
+        if st[slot(i, F_KIND)] != MEERKAT { continue }
+        if st[slot(i, F_DONE)] > 0.5 {
+            // Photographed meerkats stay up and wave.
+            st[slot(i, F_UP)] = 1.0
+            st[slot(i, F_VISIBLE)] = 1.0
+            continue
+        }
+        st[slot(i, F_TIMER)] = st[slot(i, F_TIMER)] - dt
+        if st[slot(i, F_TIMER)] > 0.0 { continue }
+        if st[slot(i, F_UP)] > 0.5 {
+            // It ducked before a good photo: give the next pop more time, up to 7 s.
+            st[slot(i, F_UP)] = 0.0
+            st[slot(i, F_VISIBLE)] = 0.0
+            st[POP_WINDOW] = std.f64.min(st[POP_WINDOW] + 0.6, 7.0)
+            st[slot(i, F_TIMER)] = 1.5 + rand01(mut st) * 2.5
+        } else {
+            st[slot(i, F_UP)] = 1.0
+            st[slot(i, F_VISIBLE)] = 1.0
+            st[slot(i, F_TIMER)] = st[POP_WINDOW]
+            ev = ev | EV_POP
+            if off_center(st, i) > 1.0 { say(mut st, H_POPPED, 2.0) }
+        }
+    }
+    ev
+}
+
+fn coach(mut st: [f64], inp: [f64]) {
+    if st[HINT_TIMER] > 0.0 { return }
+    let level = st[LEVEL].to_u64()
+    let t = nearest(st)
+    if st[IDLE] > 4.0 && (t < 0.0 || off_center(st, t.to_u64()) > 0.7) {
+        say(mut st, H_LOOK, 3.0)
+        return
+    }
+    if t < 0.0 { return }
+    let i = t.to_u64()
+    if st[slot(i, F_DONE)] > 0.5 || off_center(st, i) > 0.5 { return }
+    let v = view_of(st, i)
+    if level == LV_WALK && player_dist(st, i) > NEAR_DIST + st[slot(i, F_SIZE)] && shape_stick(inp[IN_LY]) == 0.0 && shape_stick(inp[IN_LX]) == 0.0 {
+        say(mut st, H_WALK, 3.0)
+    } else if level >= LV_ZOOM && v.frac < ZOOM_FRAC && inp[IN_LT] < 0.2 {
+        say(mut st, H_ZOOM, 3.0)
+    }
+}
+
+/// Advances the game by one frame. Returns EV_* bits for sounds, rumble and the scrapbook.
+@export("safari_step")
+pub fn step(mut st: [f64], inp: [f64]) -> u32 { advance(mut st, inp) }
+
+pub fn advance(mut st: [f64], inp: [f64]) -> u32 {
+    if st.len() < STATE_LEN || inp.len() < INPUT_LEN { return 0u32 }
+    let dt = std.f64.clamp(inp[IN_DT], 0.0, 0.1)
+    st[TIME] = st[TIME] + dt
+    st[ASPECT] = std.f64.clamp(inp[IN_ASPECT], 0.5, 3.0)
+    st[HINT_TIMER] = std.f64.max(st[HINT_TIMER] - dt, 0.0)
+    if st[HINT_TIMER] <= 0.0 { st[HINT] = H_NONE }
+    st[COOLDOWN] = std.f64.max(st[COOLDOWN] - dt, 0.0)
+    let a = inp[IN_A] > 0.5
+    let a_pressed = a && st[A_PREV] < 0.5
+    st[A_PREV] = if a { 1.0 } else { 0.0 }
+    let rt = std.f64.clamp(inp[IN_RT], 0.0, 1.0)
+    let rt_crossed = rt >= SHUTTER_AT && st[RT_PREV] < SHUTTER_AT
+    st[RT_PREV] = rt
+    let phase = st[PHASE]
+    let level = st[LEVEL].to_u64()
+    if phase == PH_INTRO {
+        update_zoom(mut st, inp, dt)
+        update_camera(mut st)
+        if a_pressed { st[PHASE] = PH_PLAY }
+        return 0u32
+    }
+    if phase == PH_CLEAR || phase == PH_FINISHED {
+        let _ = update_animals(mut st, dt)
+        if a_pressed {
+            if level >= LAST_LEVEL {
+                if phase == PH_CLEAR { st[PHASE] = PH_FINISHED } else { setup_level(mut st, 1) }
+            } else {
+                setup_level(mut st, level + 1)
+            }
+            return EV_NEXT
+        }
+        return 0u32
+    }
+    update_zoom(mut st, inp, dt)
+    turn_camera(mut st, inp, dt)
+    let ev = walk(mut st, inp, dt)
+    update_camera(mut st)
+    ev = ev | update_animals(mut st, dt)
+    if level >= LV_FOCUS {
+        ev = ev | update_focus(mut st, rt, dt)
+        if rt_crossed && st[COOLDOWN] <= 0.0 {
+            if st[FOCUS] < 0.95 && st[ANALOG_SEEN] < 0.5 {
+                st[FULL_PULLS] = st[FULL_PULLS] + 1.0
+                if st[FULL_PULLS] >= 3.0 && st[DIGITAL_MODE] < 0.5 {
+                    // Never saw a partial pull: this controller's triggers are on/off.
+                    st[DIGITAL_MODE] = 1.0
+                    say(mut st, H_DIGITAL, 4.0)
+                }
+            }
+            let blurry = st[FOCUS] < 0.95
+            ev = ev | take_photo(mut st)
+            if blurry && st[DIGITAL_MODE] < 0.5 { say(mut st, H_HALF_PULL, 3.5) }
+        } else if a_pressed {
+            say(mut st, H_USE_RT, 3.0)
+        }
+    } else if a_pressed && st[COOLDOWN] <= 0.0 {
+        ev = ev | take_photo(mut st)
+    }
+    let t = nearest(st)
+    st[TARGET] = t
+    st[TARGET_CENTER] = if t >= 0.0 { off_center(st, t.to_u64()) } else { 1.0 }
+    coach(mut st, inp)
+    ev
+}
+
+/// Keep-alive anchor: a cdylib closes only over what its root calls.
+@export("safari_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x5341_4641 {
+        let s: [f64; 256] = [0.0; 256]
+        let i: [f64; 16] = [0.0; 16]
+        let _ = init(mut s, 1u32)
+        let _ = step(mut s, i)
+        let _ = layout()
+        let _ = goto(mut s, 2u32)
+    }
+    flag
+}

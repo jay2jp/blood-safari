@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Snapshot Safari</title>
+<meta name="claude:search" content="A cute, gentle 3D photo safari game played with a game controller. You walk an explorer around a pastel savanna with the left stick, swing the camera with the right stick, zoom with the left trigger and take pictures with the right trigger, filling a scrapbook with capybaras, otters, penguins and meerkats. It teaches beginner controller skills, with no fighting.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Safari">
+<meta name="theme-color" content="#bfe6ff">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--ink:#3b2f4a;--coral:#ff7a8a;--sun:#ffd36e;--mint:#7fd6a8;--cream:#fffaf0;--card:rgba(255,250,240,.94)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#bfe6ff;color:var(--ink);font:16px/1.4 Fredoka,ui-rounded,"SF Pro Rounded",system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#world{transition:filter .08s linear}
+.layer{position:fixed;inset:0;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));pointer-events:none}
+.card{pointer-events:auto;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100% - 32px));max-height:calc(100% - 24px);overflow:auto;background:var(--card);border-radius:28px;padding:22px 26px;box-shadow:0 18px 50px rgba(59,47,74,.25);text-align:center}
+.card h1{font-size:clamp(26px,5vw,40px);line-height:1.05;margin:0 0 6px;font-weight:700}
+.card h2{font-size:clamp(22px,4vw,32px);line-height:1.1;margin:0 0 8px;font-weight:700}
+.card p{margin:6px 0;font-size:17px}
+.card .go{display:inline-flex;align-items:center;gap:10px;margin-top:14px;font-weight:600;font-size:19px;background:var(--mint);border-radius:99px;padding:10px 20px}
+.btn{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;font-weight:700;font-size:16px;color:#fff;vertical-align:middle}
+.bA{background:#5cb85c}.bB{background:#e0525f}.bX{background:#3d8bfd}.bY{background:#f0b400}
+.trig{display:inline-block;padding:2px 9px;border-radius:9px 9px 6px 6px;background:#4a4458;color:#fff;font-weight:600;font-size:14px;vertical-align:middle}
+.stick{display:inline-block;padding:2px 9px;border-radius:99px;background:#4a4458;color:#fff;font-weight:600;font-size:14px;vertical-align:middle}
+.steps{display:grid;gap:8px;margin:12px 0 0;text-align:left}
+.steps div{background:#fff;border-radius:16px;padding:8px 12px}
+.hidden{display:none!important}
+.small{font-size:14px!important;opacity:.8}
+#hint{position:absolute;left:50%;top:max(16px,env(safe-area-inset-top));transform:translateX(-50%);background:var(--card);border-radius:99px;padding:8px 18px;font-weight:600;font-size:17px;box-shadow:0 6px 18px rgba(59,47,74,.2);white-space:nowrap;max-width:calc(100% - 32px);overflow:hidden;text-overflow:ellipsis}
+#toast{position:absolute;left:50%;top:58%;transform:translateX(-50%);background:var(--card);border-radius:20px;padding:8px 18px;text-align:center;box-shadow:0 6px 18px rgba(59,47,74,.2);transition:opacity .3s}
+#toast .stars{font-size:28px;letter-spacing:4px;color:#f0b400}
+#toast .stars i{color:#d9d2c5;font-style:normal}
+#goal{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));background:var(--card);border-radius:16px;padding:6px 12px;font-weight:600;font-size:15px}
+#goal .pics{display:flex;gap:6px;margin-top:4px}
+#goal .pics span{width:26px;height:26px;border-radius:50%;background:#efe8da;display:grid;place-items:center;font-size:12px}
+#goal .pics span.got{background:var(--mint)}
+#book{pointer-events:auto;position:absolute;inset:0;background:#f7efe0;overflow:auto;padding:max(18px,env(safe-area-inset-top)) max(22px,env(safe-area-inset-right)) 24px max(22px,env(safe-area-inset-left))}
+#book h2{margin:0 0 4px;font-size:30px}
+#book .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:18px;margin-top:14px}
+#book figure{margin:0;background:#fff;padding:8px 8px 6px;border-radius:6px;box-shadow:0 6px 14px rgba(59,47,74,.18)}
+#book figure:nth-child(3n+1){transform:rotate(-2deg)}#book figure:nth-child(3n+2){transform:rotate(1.5deg)}
+#book img{width:100%;display:block;border-radius:3px;aspect-ratio:3/2;object-fit:cover}
+#book figcaption{font-size:14px;display:flex;justify-content:space-between;margin-top:4px}
+#book figcaption b{color:#f0b400;font-weight:600}
+#diag{position:absolute;right:max(16px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));background:rgba(59,47,74,.82);color:#fff;border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.5;max-width:300px}
+#diag b{font-weight:600}
+#turn{pointer-events:auto;position:fixed;inset:0;background:#bfe6ff;display:none;place-items:center;text-align:center;padding:24px;font-size:22px;font-weight:600}
+@media (orientation:portrait) and (max-width:700px){#turn{display:grid}}
+@media (prefers-reduced-motion:reduce){#world{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="world"></canvas>
+<canvas id="hud"></canvas>
+<div class="layer" id="ui">
+  <div id="goal" class="hidden"><div id="goaltext"></div><div class="pics" id="pics"></div></div>
+  <div id="hint" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+  <div id="diag" class="hidden"></div>
+  <div class="card" id="card"><h1>Snapshot Safari</h1><p>Loading the safari…</p></div>
+  <div id="book" class="hidden"></div>
+</div>
+<div id="turn"><div>Turn your phone sideways to go on safari</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
+<script src="game.js"></script>
+<script>
+// Installable app: works offline once saved to the Home Screen (not inside claude.ai's page frame).
+if ('serviceWorker' in navigator && window.top === window.self && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>

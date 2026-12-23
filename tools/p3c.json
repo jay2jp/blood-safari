@@ -1,0 +1,7 @@
+{"steps":[
+ {"frames":3},{"down":"Enter"},{"frames":2},{"up":"Enter"},{"frames":10},
+ {"down":"ArrowRight"},{"frames":11},{"up":"ArrowRight"},{"frames":50},
+ {"down":"Enter"},{"frames":2},{"up":"Enter"},{"frames":28,"shot":"../shots/50-l1-photo.png"},
+ {"down":"Digit4"},{"frames":2},{"up":"Digit4"},{"frames":2},{"down":"Enter"},{"frames":2},{"up":"Enter"},
+ {"down":"ArrowRight"},{"frames":34},{"up":"ArrowRight"},{"down":"KeyW"},{"frames":75},{"up":"KeyW"},{"frames":20},{"down":"KeyQ"},{"frames":40},{"down":"KeyF"},{"frames":45,"shot":"../shots/51-l4-focus.png"},{"up":"KeyF"},{"up":"KeyQ"}
+]}
