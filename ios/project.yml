@@ -1,0 +1,44 @@
+# XcodeGen spec for the Snapshot Safari iPhone app. The workflows run `xcodegen generate`
+# here after copying ../docs into ./web, so no .xcodeproj is kept in the repo.
+name: BloodSafari
+options:
+  bundleIdPrefix: com.jay2jp
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  BloodSafari:
+    type: application
+    platform: iOS
+    sources:
+      - path: BloodSafari
+      - path: web
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: BloodSafari
+        PRODUCT_BUNDLE_IDENTIFIER: com.jay2jp.bloodsafari
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: BloodSafari/Info.plist
+      properties:
+        CFBundleDisplayName: Snapshot Safari
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        GCSupportsControllerUserInteraction: true
+        GCSupportedGameControllers:
+          - ProfileName: ExtendedGamepad
+        ITSAppUsesNonExemptEncryption: false

@@ -4,7 +4,7 @@
 {
 'use strict';
 
-const BUILD_ID = '5';
+const BUILD_ID = '6';
 // On the iPhone's Home Screen the app runs standalone; iOS may only hand the page the
 // controller after it has been touched once, so that case gets a tap-to-start screen.
 const STANDALONE = !!(navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches));
@@ -112,7 +112,16 @@ addEventListener('keydown', (e) => { keys.add(e.code); if (e.code.startsWith('Ar
 addEventListener('keyup', (e) => keys.delete(e.code));
 let padIndex = -1, padBlocked = false, lastPad = null;
 const prevBtn = {};
+// In the iPhone app the controller comes from Apple's GameController framework, passed in
+// by the app as window.__nativePad in the standard Gamepad API order.
+function nativePad() {
+  const n = window.__nativePad;
+  if (!n || !Array.isArray(n.axes) || !Array.isArray(n.buttons)) return null;
+  return { id: String(n.id || 'Controller (native)'), index: 0, connected: true, mapping: 'standard', axes: n.axes, buttons: n.buttons.map((v) => ({ value: +v || 0, pressed: (+v || 0) > 0.5 })) };
+}
 function readPad() {
+  const native = nativePad();
+  if (native) { diag.pad = native.id.slice(0, 60); diag.slots = 'app bridge'; diag.held = native.buttons.map((b, i) => (b.pressed ? i : -1)).filter((i) => i >= 0).join(' ') || 'none'; return native; }
   let pads = [];
   try { pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : []; }
   catch (e) { padBlocked = true; diag.pad = 'blocked by this page: ' + e.name; return null; }

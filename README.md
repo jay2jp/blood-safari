@@ -40,3 +40,24 @@ After changing any file in `docs/`, bump `VERSION` in `docs/sw.js` so installed 
 1. On GitHub: repo Settings > Pages > Build and deployment > Deploy from a branch > `main`, folder `/docs` > Save.
 2. Wait for the site (https://jay2jp.github.io/blood-safari/), open it in Safari on the iPhone.
 3. Share button > Add to Home Screen. It opens full screen, landscape, and plays offline after the first visit.
+
+## iPhone app (TestFlight, no Mac needed)
+
+The Home Screen web app doesn't get the controller on iOS, so `ios/` wraps the same web game
+in a small native app: a full-screen web view plus Apple's GameController framework, which
+passes the Backbone's sticks, triggers and buttons to the page as `window.__nativePad`.
+GitHub's Mac runners build it; there is no Xcode project in the repo (XcodeGen makes it).
+
+- `ios/project.yml` app spec (bundle ID `com.jay2jp.bloodsafari`, landscape, iPhone, iOS 16+).
+- `ios/BloodSafari/` Swift code and the app icon. `ios/prepare-web.sh` copies `docs/` in, with Three.js bundled.
+- `.github/workflows/ios-build-check.yml` compiles for the simulator on each push (no signing, no upload).
+- `.github/workflows/ios-testflight.yml` signs and uploads to TestFlight; it runs only when started by hand.
+
+One-time setup in App Store Connect and GitHub:
+
+1. Register the bundle ID `com.jay2jp.bloodsafari` (Certificates, Identifiers & Profiles > Identifiers), then create the app in App Store Connect with it.
+2. Users and Access > Integrations > App Store Connect API > generate a Team key with the Admin role
+   (cloud signing needs it). Download the .p8 file (it can only be downloaded once).
+3. In this repo on GitHub: Settings > Secrets and variables > Actions > New repository secret, four times:
+   `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (paste the whole .p8 file), `APPLE_TEAM_ID`.
+4. Actions > iOS app to TestFlight > Run workflow. When it's processed, install from the TestFlight app.

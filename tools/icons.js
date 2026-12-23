@@ -19,5 +19,5 @@ function draw(size, maskable) {
   ell(336, 352, 10, 10, '#ff7a8a');
   return c.toBuffer('image/png');
 }
-for (const [name, size, mask] of [['icon-192.png', 192, false], ['icon-512.png', 512, false], ['maskable-512.png', 512, true], ['apple-touch-icon.png', 180, false]]) fs.writeFileSync(path.join(out, name), draw(size, mask));
+for (const [name, size, mask] of [['icon-1024.png', 1024, false], ['icon-192.png', 192, false], ['icon-512.png', 512, false], ['maskable-512.png', 512, true], ['apple-touch-icon.png', 180, false]]) fs.writeFileSync(path.join(out, name), draw(size, mask));
 console.log('icons written');
