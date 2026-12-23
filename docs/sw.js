@@ -1,5 +1,5 @@
 // Offline cache for Snapshot Safari. Bump VERSION whenever any file below changes.
-const VERSION = 'safari-v2';
+const VERSION = 'safari-v5';
 const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
 const FILES = ['./', 'index.html', 'game.js', 'safari.wasm', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];

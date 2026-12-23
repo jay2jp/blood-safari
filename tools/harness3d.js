@@ -30,7 +30,7 @@ const sandbox = { console, Math, JSON, Date, Array, Float32Array, Float64Array, 
   navigator: { getGamepads: () => [], userAgent: 'node' }, performance: { now: () => 0 }, self: null,
   innerWidth: W, innerHeight: H, devicePixelRatio: 1, __safariGL: gl,
   addEventListener: (t, f) => { (winListeners[t] ||= []).push(f); }, requestAnimationFrame: (f) => rafs.push(f), cancelAnimationFrame() {},
-  fetch: async (u) => { const b = fs.readFileSync(path.join(WEB, u)); return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; },
+  fetch: async (u) => { const b = fs.readFileSync(path.join(WEB, u.split('?')[0])); return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; },
   WebAssembly };
 sandbox.window = sandbox; sandbox.self = sandbox;
 vm.createContext(sandbox);

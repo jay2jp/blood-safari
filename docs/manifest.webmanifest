@@ -4,7 +4,7 @@
   "description": "A cute 3D photo safari that teaches controller skills.",
   "start_url": "./",
   "scope": "./",
-  "display": "fullscreen",
+  "display": "standalone",
   "orientation": "landscape",
   "background_color": "#bfe6ff",
   "theme_color": "#bfe6ff",

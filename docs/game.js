@@ -4,6 +4,11 @@
 {
 'use strict';
 
+const BUILD_ID = '5';
+// On the iPhone's Home Screen the app runs standalone; iOS may only hand the page the
+// controller after it has been touched once, so that case gets a tap-to-start screen.
+const STANDALONE = !!(navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches));
+
 // ---- Layout shared with logic/lib.blood (LAYOUT_VERSION 4) ----
 const L = {
   VERSION: 4, STATE_LEN: 256, INPUT_LEN: 16,
@@ -82,7 +87,7 @@ function views() {
   }
 }
 async function loadWasm() {
-  const res = await fetch('safari.wasm');
+  const res = await fetch('safari.wasm?v=' + BUILD_ID);
   if (!res.ok) throw new Error('safari.wasm: HTTP ' + res.status);
   const bytes = await res.arrayBuffer();
   const { instance } = await WebAssembly.instantiate(bytes, {});
@@ -114,9 +119,21 @@ function readPad() {
   let p = pads[padIndex];
   if (!p || !p.connected) { p = pads.find((g) => g && g.connected) || null; padIndex = p ? p.index : -1; }
   if (p) diag.pad = (p.id || 'controller').slice(0, 60) + (p.mapping === 'standard' ? '' : ' (non-standard mapping)');
+  diag.slots = pads.length + ' slots, ' + pads.filter((g) => g).length + ' filled';
+  diag.held = p ? p.buttons.map((b, i) => ((typeof b === 'object' ? b.pressed || b.value > 0.5 : b > 0.5) ? i : -1)).filter((i) => i >= 0).join(' ') || 'none' : '-';
   return p;
 }
-addEventListener('gamepadconnected', (e) => { padIndex = e.gamepad.index; });
+const padEvents = { connected: 0, disconnected: 0, touched: 0 };
+addEventListener('gamepadconnected', (e) => { padIndex = e.gamepad.index; padEvents.connected++; });
+addEventListener('gamepaddisconnected', () => { padEvents.disconnected++; });
+// A tap anywhere: unlock sound, take focus (iOS hands gamepads to the focused page) and,
+// on a card, act like pressing A so nothing is ever stuck waiting for the controller.
+let tapA = 0;
+addEventListener('pointerdown', (e) => {
+  padEvents.touched++;
+  try { window.focus(); } catch (err) { /* ignore */ }
+  if (e.target && e.target.closest && e.target.closest('.go')) tapA = 2;
+});
 const bval = (p, i) => (p && p.buttons[i] ? (typeof p.buttons[i] === 'object' ? p.buttons[i].value : p.buttons[i]) : 0);
 const bdown = (p, i) => (p && p.buttons[i] ? (typeof p.buttons[i] === 'object' ? p.buttons[i].pressed || p.buttons[i].value > 0.5 : p.buttons[i] > 0.5) : false);
 const raw = { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0, a: 0, b: 0, y: 0, view: 0 };
@@ -131,7 +148,7 @@ function gather() {
   if (rkx || rky) { raw.rx = rkx; raw.ry = rky; }
   raw.lt = Math.max(bval(p, 6), k('KeyQ') || k('ShiftLeft') ? 1 : 0);
   raw.rt = Math.max(bval(p, 7), k('Space') ? 1 : k('KeyF') ? 0.5 : 0);
-  raw.a = bdown(p, 0) || k('Enter') ? 1 : 0; raw.b = bdown(p, 1) || k('Escape') || k('Backspace') ? 1 : 0;
+  raw.a = bdown(p, 0) || k('Enter') || tapA > 0 ? 1 : 0; if (tapA > 0) tapA--; raw.b = bdown(p, 1) || k('Escape') || k('Backspace') ? 1 : 0;
   raw.y = bdown(p, 3) || k('KeyY') ? 1 : 0; raw.view = bdown(p, 8) || k('KeyI') ? 1 : 0;
   if (raw.rt > 0.06 && raw.rt < 0.94) diag.analog = true;
   if (p && p.vibrationActuator) diag.rumble = 'available' + (p.vibrationActuator.effects ? ' (' + p.vibrationActuator.effects.join(', ') + ')' : '');
@@ -504,7 +521,7 @@ function updateCards() {
   if (ph === shownPhase && lv === shownLevel) return;
   shownPhase = ph; shownLevel = lv;
   if (ph !== PH.PLAY) { toastT = 0; $('toast').classList.add('hidden'); }
-  const padNote = lastPad ? '' : '<p class="small">No controller yet: turn it on and press any button. Keyboard: WASD walk, arrows look, Q zoom, F half-pull, Space snap, Enter is A.</p>';
+  const padNote = lastPad ? '' : '<p class="small">No controller yet: tap the screen once, then press any button on the controller. You can also tap Start. Keyboard: WASD walk, arrows look, Q zoom, F half-pull, Space snap, Enter is A.</p>';
   const sound = actx && actx.state === 'running' ? '' : '<p class="small">Tap the screen once to turn on sound.</p>';
   if (ph === PH.INTRO) {
     const d = LEVELS[lv];
@@ -528,10 +545,10 @@ function updateHint() {
   const h = st[L.HINT] | 0; if (h === lastHint) return; lastHint = h;
   const el = $('hint'); if (h && HINTS[h]) { el.textContent = HINTS[h]; el.classList.remove('hidden'); } else el.classList.add('hidden');
 }
-let diagOpen = false, fps = 60;
+let diagOpen = STANDALONE, fps = 60;
 function updateDiag() {
   const el = $('diag'); el.classList.toggle('hidden', !diagOpen); if (!diagOpen) return;
-  el.innerHTML = '<b>Check</b><br>' + esc(diag.wasm) + '<br>3D: ' + esc(diag.gl) + ' · ' + Math.round(fps) + ' fps<br>Gamepad API: ' + (diag.gamepadApi ? (padBlocked ? 'blocked' : 'yes') : 'missing') + '<br>Controller: ' + esc(diag.pad) + '<br>Analog RT seen: ' + (diag.analog ? 'yes' : 'not yet') + (st && st[L.DIGITAL_MODE] > 0.5 ? ' (auto focus on)' : '') + '<br>Rumble: ' + esc(diag.rumble) + '<br>Sound: ' + (actx && actx.state === 'running' ? 'on' : 'tap the screen') + '<br><span style="opacity:.75">View button or I key hides this</span>';
+  el.innerHTML = '<b>Check</b> (build ' + BUILD_ID + ', ' + (STANDALONE ? 'Home Screen app' : 'browser') + ')<br>' + esc(diag.wasm) + '<br>3D: ' + esc(diag.gl) + ' · ' + Math.round(fps) + ' fps<br>Gamepad API: ' + (diag.gamepadApi ? (padBlocked ? 'blocked' : 'yes') : 'missing') + '<br>Controller: ' + esc(diag.pad) + '<br>Pads: ' + esc(diag.slots || '-') + ' · connect events ' + padEvents.connected + ' · taps ' + padEvents.touched + '<br>Buttons held: ' + esc(diag.held || '-') + '<br>Analog RT seen: ' + (diag.analog ? 'yes' : 'not yet') + (st && st[L.DIGITAL_MODE] > 0.5 ? ' (auto focus on)' : '') + '<br>Rumble: ' + esc(diag.rumble) + '<br>Sound: ' + (actx && actx.state === 'running' ? 'on' : 'tap the screen') + '<br><span style="opacity:.75">View button or I key hides this</span>';
 }
 
 // ---- Loop ----
